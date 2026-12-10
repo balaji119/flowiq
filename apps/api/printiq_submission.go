@@ -88,6 +88,9 @@ func (a *app) submitPrintIQMarket(requestID string, campaign *campaignRecord, us
 	for key, value := range plan.QuoteDefaults {
 		createQuotePayload[key] = value
 	}
+	if plan.TypeCGroupedKinds {
+		setStringIfPresent(createQuotePayload, "SpecialInstructions", typeCKindManifest(firstProduct))
+	}
 	createQuoteResponse, failure := run(requestID, campaign, user, "CreateQuoteWithDelivery", createQuotePayload, a.optionService.createQuoteWithDelivery, firstProduct)
 	if failure != nil {
 		return result, failure
@@ -107,6 +110,10 @@ func (a *app) submitPrintIQMarket(requestID string, campaign *campaignRecord, us
 		getPricePayload := buildPrintIQGetPricePayload(plan.Values, product, quoteNo, customerCode)
 		if plan.QuoteDefaults != nil {
 			getPricePayload["Deliveries"] = []map[string]any{{"Quantity": product.Quantity, "DestinationAddress": plan.QuoteDefaults["Address"], "DestinationContact": plan.QuoteDefaults["DeliveryContact"]}}
+		}
+		if plan.TypeCGroupedKinds {
+			setStringIfPresent(getPricePayload, "JobDescription", typeCKindManifest(product))
+			getPricePayload["CustomerReference"] = plan.Values.CustomerReference
 		}
 		getPricePayloads = append(getPricePayloads, getPricePayload)
 		getPriceResponse, failure := run(requestID, campaign, user, "GetPrice", getPricePayload, a.optionService.getPrice, product)
@@ -215,6 +222,9 @@ func (a *app) submitPrintIQMarket(requestID string, campaign *campaignRecord, us
 
 		if artwork != nil {
 			uploadPayload := buildPrintIQUploadArtworkPayload(acceptedProducts[index].JobNo, *artwork, false, true)
+			if plan.TypeCGroupedKinds {
+				setStringIfPresent(uploadPayload, "OverrideFileName", artwork.OverrideFileName)
+			}
 			uploadArtworkPayloads = append(uploadArtworkPayloads, uploadPayload)
 			uploadResponse, failure := run(requestID, campaign, user, "UploadArtworkURL", uploadPayload, a.optionService.uploadArtworkURL)
 			if failure != nil {

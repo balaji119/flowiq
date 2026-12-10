@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 )
@@ -207,7 +208,7 @@ func correctedPrintIQProductCode(original printIQSheetProduct, products []printI
 	for _, current := range products {
 		candidate := current
 		candidate.ProductCode = original.ProductCode
-		if candidate != original {
+		if !reflect.DeepEqual(candidate, original) {
 			continue
 		}
 		if code != "" && code != current.ProductCode {

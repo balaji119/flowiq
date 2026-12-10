@@ -7,13 +7,14 @@ import (
 )
 
 type printIQMarketPlan struct {
-	Market           string
-	Values           orderFormValues
-	Products         []printIQSheetProduct
-	Freight          float64
-	DeliveryPayloads []map[string]any
-	CalculateFreight bool
-	QuoteDefaults    map[string]any
+	TypeCGroupedKinds bool `json:"typeCGroupedKinds,omitempty"`
+	Market            string
+	Values            orderFormValues
+	Products          []printIQSheetProduct
+	Freight           float64
+	DeliveryPayloads  []map[string]any
+	CalculateFreight  bool
+	QuoteDefaults     map[string]any
 }
 
 func printIQMarketDueDate(raw, market string) (string, error) {

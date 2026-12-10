@@ -46,6 +46,14 @@ type printIQSheetProduct struct {
 	Quantity        int
 	ArtworkImageID  string
 	DeliveryAddress string
+	// Only new Type C plans populate Kinds. Type A/B payloads are unchanged.
+	Kinds []printIQProductKind `json:",omitempty"`
+}
+
+type printIQProductKind struct {
+	Name           string
+	Quantity       int
+	ArtworkImageID string
 }
 
 type printIQSheetProductMergeKey struct {

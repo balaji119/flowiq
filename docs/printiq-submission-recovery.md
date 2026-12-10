@@ -58,6 +58,16 @@ Older attempts have abbreviated file logs but no durable full-response checkpoin
 
 For RSPCA Q51145/Q51146, resolve which existing quote to retain and finish its missing attachments with ADS/PrintIQ before any new submission. The new flow does not automatically import those historical attempts or retry existing production jobs. Do not delete historical logs to bypass this guard.
 
+## Type C products with multiple kinds
+
+New Type C submissions create one PrintIQ product/job per campaign product, using the sum of its active kind quantities. Catalogue products use `Kinds: 1`: the ADS PrintIQ API rejects `AdvancedKinds` for catalogue `ProductCode` requests with "Advanced kinds can only be specified for custom products." The API contract is available in the site's `/swagger/docs/v0` schema.
+
+The original kind names and quantities are recorded in the first product's `SpecialInstructions` or subsequent products' `JobDescription`. Assigned artwork is merged into one PDF in kind order. Double-sided kinds contribute front then back, including two copies when the front is used on both sides. The instructions identify each kind's page or page range. This creates one job with a documented creative breakdown, not native PrintIQ advanced-kind records. Native advanced kinds require a separately configured custom-product flow.
+
+The persisted `typeCGroupedKinds` plan flag distinguishes new submissions from historical checkpoints. Saved plans without the flag keep their original per-kind products, job order, artwork and step numbering on resume. Existing PrintIQ jobs are never merged or resubmitted automatically. Type A and B plans do not enable this flag and retain their existing payloads and artwork flow.
+
+Artwork URLs must be reachable from PrintIQ. A local `APP_BASE_URL=http://localhost:3000` cannot deliver artwork to the remote server. During local verification of `test-bk` (quote `Q52062`, job `J30554`), `UploadArtworkURL` returned `IsError: false` for a localhost URL, but a subsequent `GetAcceptanceDetails` lookup returned an empty artwork collection. Current upload completion trusts the API response and does not verify attachment presence. Configure publicly accessible artwork storage or a reachable application URL before live submission; do not recreate an existing quote/job to repair a missing attachment.
+
 ## Validation
 
 `go test ./...` exercises retry limits across every submission operation, checkpoint replay, restart recovery, changed payload rejection, attachment failure continuation, malformed-response protection, read-only recovery, and general reconciliation against mock PrintIQ servers. Set `FLOWIQ_TEST_DATABASE_URL` to a local test database to also exercise migrations, tenant/role isolation, advisory locks, runner ownership, general reconciliation, repeated Test Submit, switching modes, preservation of unfinished normal progress during testing, and completed normal-result replay through the submit handler in disposable schemas. Never point this variable at production.

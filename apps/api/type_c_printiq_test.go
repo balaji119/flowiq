@@ -48,8 +48,25 @@ func TestTypeCPrintIQProducts(t *testing.T) {
 		Quote: productQuote{Lines: []productQuoteLine{{productSpec: productSpec{Name: "Product One", SKU: "unused"}}, {productSpec: productSpec{Name: "Product Two"}}}},
 	}
 	plan := typeCPrintIQPlan(c, TenantRecord{Code: "CLIENT"}, AuthUser{})
-	if len(plan.Products) != 3 || plan.Products[0].ProductCode != "Product One" || plan.Products[1].Quantity != 7 || plan.Products[1].ArtworkImageID != "file:2" || plan.Products[2].ProductCode != "Product Two" || plan.Values.CustomerCode != "CLIENT" {
+	if !plan.TypeCGroupedKinds || len(plan.Products) != 2 || plan.Products[0].ProductCode != "Product One" || plan.Products[0].Quantity != 11 || len(plan.Products[0].Kinds) != 2 || plan.Products[0].Kinds[1].ArtworkImageID != "file:2" || plan.Products[1].ProductCode != "Product Two" || plan.Values.CustomerCode != "CLIENT" {
 		t.Fatalf("incorrect products or artwork assignments: %+v", plan)
+	}
+}
+
+func TestTypeCGroupedArtworkManifest(t *testing.T) {
+	product := printIQSheetProduct{Kinds: []printIQProductKind{
+		{Name: "Front and back", Quantity: 3, ArtworkImageID: "file:1|file:2"},
+		{Name: "Same front and back", Quantity: 7, ArtworkImageID: "file:1|file:1"},
+	}}
+	manifest := typeCKindManifest(product)
+	if !strings.Contains(manifest, "Front and back: quantity 3; artwork pages 1-2") || !strings.Contains(manifest, "Same front and back: quantity 7; artwork pages 3-4") {
+		t.Fatalf("incorrect kind-to-page mapping: %s", manifest)
+	}
+	// Historical saved plans have no grouping flag and retain their original
+	// per-kind product/job mapping when resumed after deployment.
+	var legacy printIQMarketPlan
+	if err := json.Unmarshal([]byte(`{"Market":"Type C","Products":[{"ProductCode":"A","Quantity":3},{"ProductCode":"A","Quantity":7}]}`), &legacy); err != nil || legacy.TypeCGroupedKinds || len(legacy.Products) != 2 {
+		t.Fatalf("legacy submission plan was regrouped: %+v %v", legacy, err)
 	}
 }
 

@@ -62,7 +62,7 @@ func typeCQuoteDefaults(customer map[string]any) (map[string]any, error) {
 }
 
 func typeCPrintIQPlan(c productCampaign, tenant TenantRecord, user AuthUser) printIQMarketPlan {
-	plan := printIQMarketPlan{Market: "Type C", CalculateFreight: true, Values: orderFormValues{
+	plan := printIQMarketPlan{Market: "Type C", TypeCGroupedKinds: true, CalculateFreight: true, Values: orderFormValues{
 		CampaignName: c.Name, CustomerReference: c.Reference, DueDate: c.DeliveryDate,
 		CustomerCode: tenant.Code, CreatedByDisplayName: c.CreatedBy,
 		Contact: contactDetails{FirstName: user.Name, Email: user.Email},
@@ -73,6 +73,7 @@ func typeCPrintIQPlan(c productCampaign, tenant TenantRecord, user AuthUser) pri
 		if !line.MultipleKinds {
 			kinds = kinds[:1]
 		}
+		product := printIQSheetProduct{ProductCode: spec.Name}
 		for _, kind := range kinds {
 			artwork := kind.Artwork
 			if spec.Service {
@@ -84,10 +85,16 @@ func typeCPrintIQPlan(c productCampaign, tenant TenantRecord, user AuthUser) pri
 				}
 				artwork += "|" + back
 			}
-			plan.Products = append(plan.Products, printIQSheetProduct{
-				ProductCode: spec.Name, Quantity: int(kind.Quantity), SheetCode: kind.Name, ArtworkImageID: artwork,
-			})
+			product.Quantity += int(kind.Quantity)
+			product.Kinds = append(product.Kinds, printIQProductKind{Name: kind.Name, Quantity: int(kind.Quantity), ArtworkImageID: artwork})
 		}
+		if len(kinds) == 1 {
+			product.ArtworkImageID = product.Kinds[0].ArtworkImageID
+		} else if !spec.Service {
+			encoded, _ := json.Marshal(product.Kinds)
+			product.ArtworkImageID = fmt.Sprintf("kinds:%x", sha256.Sum256(encoded))
+		}
+		plan.Products = append(plan.Products, product)
 	}
 	return plan
 }
@@ -102,6 +109,37 @@ func (a *app) typeCPrintIQArtworks(ctx context.Context, db productDB, tenant, ca
 	for _, product := range products {
 		key := product.ArtworkImageID
 		if key == "" || uploads[key] != nil {
+			continue
+		}
+		if len(product.Kinds) > 1 {
+			pages := []io.ReadSeeker{}
+			for _, kind := range product.Kinds {
+				if _, err := a.typeCPrintIQArtworks(ctx, db, tenant, campaign, []printIQSheetProduct{{ProductCode: product.ProductCode, ArtworkImageID: kind.ArtworkImageID}}); err != nil {
+					return nil, err
+				}
+				stored, err := typeCArtworkStoredName(campaign, kind.ArtworkImageID)
+				if err != nil {
+					return nil, err
+				}
+				content, err := a.readCampaignImage(ctx, stored)
+				if err != nil {
+					return nil, err
+				}
+				pages = append(pages, bytes.NewReader(content))
+			}
+			var merged bytes.Buffer
+			if err := api.MergeRaw(pages, &merged, false, nil); err != nil {
+				return nil, err
+			}
+			stored := fmt.Sprintf("type-c-%s-%s.pdf", campaign, strings.ReplaceAll(key, ":", "-"))
+			if err := a.storeCampaignImage(ctx, stored, "application/pdf", merged.Bytes()); err != nil {
+				return nil, err
+			}
+			artworkURL, err := a.resolvePrintIQArtworkURL(ctx, campaignPrintImage{StoredName: stored})
+			if err != nil {
+				return nil, err
+			}
+			uploads[key] = &printIQArtworkUpload{ArtworkURL: artworkURL, OverrideFileName: product.ProductCode + "-all-kinds"}
 			continue
 		}
 		if front, back, paired := strings.Cut(key, "|"); paired {
@@ -294,6 +332,9 @@ func refreshTypeCPrintIQNames(ctx context.Context, db productDB, tenant string, 
 	for _, line := range c.Lines {
 		count := len(line.Kinds)
 		if !line.MultipleKinds {
+			count = 1
+		}
+		if plan.TypeCGroupedKinds {
 			count = 1
 		}
 		end, failed := index+count, false

@@ -112,6 +112,12 @@ func testTypeCProductCampaigns(t *testing.T, app *app, request func(string, stri
 		case "CreateQuoteWithDelivery":
 			creates++
 			products = 1
+			if printIQStringValue(valueAtPath(p, "Quantity", "Kinds")) != "1" {
+				t.Errorf("catalogue product must use one combined quantity: %#v", p)
+			}
+			if valueAtPath(p, "Quantity", "Quantity") == "8" && (!strings.Contains(printIQStringValue(p["SpecialInstructions"]), "A: quantity 4; artwork pages 1") || !strings.Contains(printIQStringValue(p["SpecialInstructions"]), "B: quantity 4; artwork pages 2")) {
+				t.Errorf("combined job lost its kind breakdown: %#v", p)
+			}
 			if valueAtPath(p, "Address", "AddressKey") != float64(2) || valueAtPath(p, "QuoteContact", "ContactKey") != float64(1) {
 				t.Errorf("missing customer defaults: %#v", p)
 			}
@@ -280,6 +286,14 @@ func testTypeCProductCampaigns(t *testing.T, app *app, request func(string, stri
 		service.Pricing = &productPricing{Method: "item", RateCents: 7500}
 		for _, step := range []string{"CreateQuoteWithDelivery", "GetPrice"} {
 			serviceLines := []productCampaignLine{{ProductID: service.ID, MultipleKinds: true, Kinds: []productKind{{Name: "A", Quantity: 1}, {Name: "B", Quantity: 2}}}}
+			if step == "GetPrice" {
+				for _, other := range seeded.Products {
+					if other.Service && other.ID != service.ID {
+						serviceLines = append([]productCampaignLine{{ProductID: other.ID, Kinds: []productKind{{Quantity: 1}}}}, serviceLines...)
+						break
+					}
+				}
+			}
 			payload := map[string]any{"name": "Corrected product", "deliveryDate": "2027-01-04", "lines": serviceLines}
 			var created struct{ Campaign productCampaign }
 			ok(request("user", "POST", base+"product-campaigns", payload, false), 200, &created)
@@ -295,7 +309,7 @@ func testTypeCProductCampaigns(t *testing.T, app *app, request func(string, stri
 			if step == "CreateQuoteWithDelivery" {
 				wantCreates++
 			}
-			if lastCode != service.Name || creates != wantCreates || accepts != beforeAccepts+1 || len(created.Campaign.JobNos) != 2 || created.Campaign.Quote.TotalCents != 22500 {
+			if lastCode != service.Name || creates != wantCreates || accepts != beforeAccepts+1 || len(created.Campaign.JobNos) != len(serviceLines) || created.Campaign.Quote.TotalCents != 22500 {
 				t.Fatalf("correction lost quote, pricing or products: %+v", created.Campaign)
 			}
 			ok(request("user", "PUT", endpoint, payload, false), 200, nil)
@@ -346,18 +360,18 @@ func testTypeCProductCampaigns(t *testing.T, app *app, request func(string, stri
 		draft["submit"] = true
 		beforeCreates, beforeAccepts := creates, accepts
 		ok(request("user", "PUT", route, draft, false), 200, &saved)
-		if creates != beforeCreates || accepts != beforeAccepts || len(uploads) != 2 || saved.Campaign.QuoteNo == "" || len(saved.Campaign.JobNos) != 2 {
+		if creates != beforeCreates || accepts != beforeAccepts || len(uploads) != 1 || saved.Campaign.QuoteNo == "" || len(saved.Campaign.JobNos) != 1 {
 			t.Fatal("resume recreated quote/jobs or lost assigned artwork")
 		}
-		for i, job := range saved.Campaign.JobNos {
-			if !strings.Contains(uploads[job], fmt.Sprintf("-page-%d.pdf/", i+1)) {
+		for _, job := range saved.Campaign.JobNos {
+			if !strings.Contains(uploads[job], "kinds-") {
 				t.Fatalf("artwork routed to wrong job: %s -> %s", job, uploads[job])
 			}
 			file := request("", "GET", uploads[job], nil, false)
 			ok(file, 200, nil)
 			pages, err := readProductPDF(context.Background(), file.Body.Bytes())
-			if err != nil || len(pages) != 1 {
-				t.Fatalf("PrintIQ must receive only the assigned PDF page: %v", err)
+			if err != nil || len(pages) != 2 || pages[0].Width < 300 || pages[1].Width > 200 {
+				t.Fatalf("PrintIQ must receive assigned pages in kind order: %v", err)
 			}
 		}
 		if saved.Campaign.Status != "submitted" || saved.Campaign.Quote.TotalCents != 5000 {
@@ -391,14 +405,17 @@ func testTypeCProductCampaigns(t *testing.T, app *app, request func(string, stri
 		ok(request("user", "POST", endpoint+"/quote", map[string]any{"lines": lines}, false), 200, &displayed)
 		payload["lines"], payload["submit"], payload["revision"], payload["quoteFingerprint"] = lines, true, created.Campaign.Revision, displayed.Fingerprint
 		ok(request("user", "PUT", endpoint, payload, false), 200, &created)
-		for i, job := range created.Campaign.JobNos {
+		if len(created.Campaign.JobNos) != 1 {
+			t.Fatalf("expected one double-sided job, got %v", created.Campaign.JobNos)
+		}
+		for _, job := range created.Campaign.JobNos {
 			file := request("", "GET", uploads[job], nil, false)
 			ok(file, 200, nil)
 			pages, err := readProductPDF(context.Background(), file.Body.Bytes())
-			if err != nil || len(pages) != 2 || pages[0].Width < 300 || pages[0].Width > 318 {
+			if err != nil || len(pages) != 4 || pages[0].Width < 300 || pages[0].Width > 318 {
 				t.Fatalf("missing front/back artwork: %v %+v", err, pages)
 			}
-			if (i == 0 && pages[1].Width > 200) || (i == 1 && pages[1].Width < 299) {
+			if pages[1].Width > 200 || pages[2].Width < 299 || pages[3].Width < 299 {
 				t.Fatalf("wrong back artwork for job %s: %+v", job, pages)
 			}
 		}
