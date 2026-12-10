@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -439,6 +440,10 @@ func (o *optionService) refreshOptionsCache() (cacheRefreshBucket, cacheRefreshB
 }
 
 func (o *optionService) postQuoteProcess(endpoint string, payload any) (any, int, error) {
+	return o.postQuoteProcessContext(context.Background(), endpoint, payload)
+}
+
+func (o *optionService) postQuoteProcessContext(ctx context.Context, endpoint string, payload any) (any, int, error) {
 	token, err := o.getLoginToken()
 	if err != nil {
 		return nil, 500, printIQRequestNotSentError{err}
@@ -451,7 +456,7 @@ func (o *optionService) postQuoteProcess(endpoint string, payload any) (any, int
 
 	log.Printf("PrintIQ %s request: %v", endpoint, summarizePrintIQPayload(endpoint, payload))
 
-	request, err := http.NewRequest(http.MethodPost, requestURL, bytes.NewReader(body))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, requestURL, bytes.NewReader(body))
 	if err != nil {
 		return nil, 500, printIQRequestNotSentError{err}
 	}

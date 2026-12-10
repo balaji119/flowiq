@@ -205,7 +205,19 @@ func (a *app) productQuote(ctx context.Context, tenant, id string, lines []produ
 			pages[fmt.Sprintf("%s:%d", file.ID, page.Number)] = page
 		}
 	}
-	return productQuoteFor(lines, byID, pages)
+	quote, err := productQuoteFor(lines, byID, pages)
+	if err != nil || len(lines) == 0 {
+		return quote, err
+	}
+	var db productDB = a.authStore.pool
+	if len(dbs) > 0 {
+		db = dbs[0]
+	}
+	var customer string
+	if err := db.QueryRow(ctx, `SELECT code FROM tenants WHERE id=$1`, tenant).Scan(&customer); err != nil {
+		return productQuote{}, errors.New("Could not load PrintIQ customer code")
+	}
+	return a.priceTypeCProducts(ctx, quote, lines, customer), nil
 }
 
 func (a *app) handleProductCampaigns(w http.ResponseWriter, r *http.Request) {

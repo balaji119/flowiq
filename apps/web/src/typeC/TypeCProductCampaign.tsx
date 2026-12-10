@@ -30,6 +30,7 @@ export function TypeCProductCampaign({ campaignId, query, onSaved, onDirtyChange
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [priceRefresh, setPriceRefresh] = useState(0);
   const [pdf, setPDF] = useState<{ key: string; url: string; page: number } | null>(null);
   const artworkRequest = useRef<AbortController | null>(null);
   const [original, setOriginal] = useState('');
@@ -83,7 +84,7 @@ export function TypeCProductCampaign({ campaignId, query, onSaved, onDirtyChange
   useEffect(() => () => { if (pdf) URL.revokeObjectURL(pdf.url); }, [pdf]);
 
   const quoteBody = useMemo(() => JSON.stringify({ lines }), [lines]);
-  const quoteKey = quoteBody + '|' + artwork.map(file => file.id).join(',');
+  const quoteKey = quoteBody + '|' + artwork.map(file => file.id).join(',') + '|' + priceRefresh;
   useEffect(() => {
     if (!ready || readOnly || !lines.length) return;
     const controller = new AbortController();
@@ -263,7 +264,7 @@ export function TypeCProductCampaign({ campaignId, query, onSaved, onDirtyChange
                   </div>)}</div>}
                   {warnings.length > 0 && <details className="mt-2 text-xs text-amber-200"><summary className="cursor-pointer">Artwork checks ({warnings.length})</summary><ul className="mt-1 grid gap-1">{warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></details>}
                 </td>
-                <td className="px-4 py-3">{priced?.cents != null ? <strong className="font-semibold">{currency.format(priced.cents / 100)}</strong> : <span className="text-slate-400" title={priced?.issue}>Pending</span>}</td>
+                <td className="px-4 py-3">{priced?.cents != null ? <strong className="font-semibold">{currency.format(priced.cents / 100)}</strong> : <span className="text-slate-400">{!current && !readOnly ? 'Getting price…' : 'Pending'}</span>}{priced?.issue && <span className="mt-1 block text-xs text-amber-200">{priced.issue}</span>}</td>
                 {!readOnly && <td className="px-2 py-2"><div className="flex gap-1"><Button type="button" size="sm" variant="ghost" disabled={busy} aria-label={`Edit ${product?.name || 'product'}`} title="Edit product" onClick={() => openProduct(line)}><Pencil className="h-4 w-4" /></Button><Button type="button" size="sm" variant="ghost" disabled={busy} aria-label={`Remove ${product?.name || 'product'}`} title="Remove product" onClick={() => { setLines(current => current.filter(item => item.productId !== line.productId)); setNotice(''); }}><Trash2 className="h-4 w-4" /></Button></div></td>}
               </tr>;
             })}
@@ -272,6 +273,7 @@ export function TypeCProductCampaign({ campaignId, query, onSaved, onDirtyChange
         </div>
       </section>}
         <div className="mt-auto flex flex-wrap items-center justify-end gap-4 pt-4">
+          {!readOnly && lines.length > 0 && <div className="flex items-center gap-2 text-sm text-slate-400"><Button type="button" variant="outline" disabled={busy || !current} onClick={() => setPriceRefresh(value => value + 1)}>Refresh prices</Button><span>Prices exclude GST and freight.</span></div>}
           <div aria-live="polite" className="mr-auto text-sm">{current?.error ? <p role="alert" className="text-rose-300">{current.error}</p> : quote?.lines.some(line => line.cents != null) ? <strong>{quote.lines.some(line => line.cents === null) ? 'Priced subtotal' : 'Total'} · {currency.format(quote.totalCents / 100)} ex GST</strong> : null}</div>
           {!readOnly && <div className="flex flex-wrap gap-2"><Button type="submit" variant="outline" disabled={busy}><Save className="h-4 w-4" />Save campaign</Button><Button type="button" className="fusion-primary" disabled={busy || !campaignId || !quote?.submissionReady || !quote.fingerprint || !deliveryDate || !name.trim()} onClick={() => void save(true)}><Send className="h-4 w-4" />Submit for ADS review</Button></div>}
           {campaign?.submissionStarted && campaign.status !== 'submitted' && <Button type="button" disabled={busy} onClick={() => void save(true)}>Resume PrintIQ submission</Button>}
