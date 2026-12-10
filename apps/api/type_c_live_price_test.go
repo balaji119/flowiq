@@ -67,7 +67,10 @@ func TestTypeCPricesKindsAndKeepsServicePricing(t *testing.T) {
 		var payload map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&payload)
 		quantity := valueAtPath(payload, "SelectedQuantity", "Quantity")
-		_ = json.NewEncoder(w).Encode(map[string]any{"QuoteDetails": map[string]any{"Products": []any{map[string]any{"Quantities": []any{map[string]any{"Quantity": quantity, "Kinds": 1, "IsPriced": true, "PriceExclGST": 215.02}}}}}})
+		if quantity != float64(10) || valueAtPath(payload, "SelectedQuantity", "Kinds") != float64(1) {
+			t.Errorf("expected aggregate quantity 10: %#v", payload)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"QuoteDetails": map[string]any{"Products": []any{map[string]any{"Quantities": []any{map[string]any{"Quantity": quantity, "Kinds": 1, "IsPriced": true, "PriceExclGST": 271.26}}}}}})
 	}))
 	defer server.Close()
 	service := newOptionService(server.URL, t.TempDir())
@@ -76,17 +79,33 @@ func TestTypeCPricesKindsAndKeepsServicePricing(t *testing.T) {
 	serviceCents := int64(500)
 	makeQuote := func() productQuote {
 		return productQuote{SubmissionReady: true, Lines: []productQuoteLine{
-			{productSpec: productSpec{Name: "FL product"}},
+			{productSpec: productSpec{Name: "FL product"}, Quantity: 10},
 			{productSpec: productSpec{Name: "Service", Service: true}, Cents: &serviceCents},
 		}}
 	}
-	lines := []productCampaignLine{{MultipleKinds: true, Kinds: []productKind{{Quantity: 1}, {Quantity: 2}}}, {Kinds: []productKind{{Quantity: 1}}}}
-	quote := a.priceTypeCProducts(context.Background(), makeQuote(), lines, "CLIENT")
-	if calls != 2 || !quote.Ready || quote.TotalCents != 43504 || *quote.Lines[0].Cents != 43004 || quote.Fingerprint != productQuoteFingerprint(quote) {
+
+	quote := a.priceTypeCProducts(context.Background(), makeQuote(), "CLIENT")
+	if calls != 1 || !quote.Ready || quote.TotalCents != 27626 || *quote.Lines[0].Cents != 27126 || quote.Fingerprint != productQuoteFingerprint(quote) {
 		t.Fatalf("incorrect kind/service totals: %+v calls=%d", quote, calls)
 	}
+	// Both single-kind and split-kind campaign inputs must use the same total
+	// quantity in the one upstream price request, independent of artwork grouping.
+	for _, input := range []productCampaignLine{
+		{ProductID: "p", Kinds: []productKind{{Name: "One", Quantity: 10}}},
+		{ProductID: "p", MultipleKinds: true, Kinds: []productKind{{Name: "A", Quantity: 3}, {Name: "B", Quantity: 3}, {Name: "C", Quantity: 4}}},
+	} {
+		base, err := productQuoteFor([]productCampaignLine{input}, map[string]catalogueProduct{"p": {productSpec: productSpec{ID: "p", Name: "FL product"}}}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := calls
+		priced := a.priceTypeCProducts(context.Background(), base, "CLIENT")
+		if calls != before+1 || priced.TotalCents != 27126 || priced.Lines[0].Quantity != 10 {
+			t.Fatalf("kind split changed quantity or price: %+v", priced)
+		}
+	}
 	fail = true
-	quote = a.priceTypeCProducts(context.Background(), makeQuote(), lines, "CLIENT")
+	quote = a.priceTypeCProducts(context.Background(), makeQuote(), "CLIENT")
 	if quote.Ready || !quote.SubmissionReady || quote.TotalCents != 500 || quote.Lines[0].Cents != nil || quote.Lines[0].Issue == "" {
 		t.Fatalf("failed lookup used a price or blocked existing submission policy: %+v", quote)
 	}

@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// Price each kind independently, just as submission creates one job per kind.
+// Price the combined product quantity so splitting artwork into kinds does not change its price.
 // Never pass a saved QuoteNo: this is a disposable PriceOnly calculation.
 func (o *optionService) typeCPriceOnly(ctx context.Context, customer, code string, quantity int64) (int64, error) {
 	if o == nil || strings.TrimSpace(customer) == "" {
@@ -54,32 +54,18 @@ func typeCPriceOnlyCents(result any, quantity int64) (int64, error) {
 	return int64(cents), nil
 }
 
-func (a *app) priceTypeCProducts(ctx context.Context, quote productQuote, lines []productCampaignLine, customer string) productQuote {
+func (a *app) priceTypeCProducts(ctx context.Context, quote productQuote, customer string) productQuote {
 	quote.TotalCents = 0
 	for i := range quote.Lines {
 		line := &quote.Lines[i]
 		if !line.Service {
 			line.Cents = nil
 			line.Issue = ""
-			kinds := lines[i].Kinds
-			if !lines[i].MultipleKinds {
-				kinds = kinds[:1]
-			}
-			var total int64
-			for _, kind := range kinds {
-				cents, err := a.optionService.typeCPriceOnly(ctx, customer, line.Name, kind.Quantity)
-				if err != nil {
-					line.Issue = err.Error()
-					break
-				}
-				if cents > 9007199254740991-total {
-					line.Issue = "Product price exceeds the supported range"
-					break
-				}
-				total += cents
-			}
-			if line.Issue == "" {
-				line.Cents = &total
+			cents, err := a.optionService.typeCPriceOnly(ctx, customer, line.Name, line.Quantity)
+			if err != nil {
+				line.Issue = err.Error()
+			} else {
+				line.Cents = &cents
 			}
 		}
 		if line.Cents != nil {

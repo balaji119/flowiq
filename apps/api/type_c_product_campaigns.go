@@ -217,7 +217,7 @@ func (a *app) productQuote(ctx context.Context, tenant, id string, lines []produ
 	if err := db.QueryRow(ctx, `SELECT code FROM tenants WHERE id=$1`, tenant).Scan(&customer); err != nil {
 		return productQuote{}, errors.New("Could not load PrintIQ customer code")
 	}
-	return a.priceTypeCProducts(ctx, quote, lines, customer), nil
+	return a.priceTypeCProducts(ctx, quote, customer), nil
 }
 
 func (a *app) handleProductCampaigns(w http.ResponseWriter, r *http.Request) {

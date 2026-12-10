@@ -96,7 +96,7 @@ func testTypeCProductCampaigns(t *testing.T, app *app, request func(string, stri
 			if p["SkipFreight"] != true || p["QuoteNo"] != nil || p["CustomerCode"] != "C" {
 				t.Errorf("unsafe price-only lookup: %#v", p)
 			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"IsError": false, "QuoteDetails": map[string]any{"Products": []any{map[string]any{"Quantities": []any{map[string]any{"Quantity": valueAtPath(p, "SelectedQuantity", "Quantity"), "Kinds": 1, "IsPriced": true, "PriceExclGST": 25}}}}}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"IsError": false, "QuoteDetails": map[string]any{"Products": []any{map[string]any{"Quantities": []any{map[string]any{"Quantity": valueAtPath(p, "SelectedQuantity", "Quantity"), "Kinds": 1, "IsPriced": true, "PriceExclGST": 50}}}}}})
 			return
 		}
 		response := map[string]any{"IsError": false}
